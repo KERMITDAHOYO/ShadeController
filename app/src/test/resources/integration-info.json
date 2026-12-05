@@ -1,0 +1,11 @@
+{
+  "protocolVersion": 2,
+  "deviceId": "solarshade-fixture",
+  "deviceName": "SolarShade-ESP32",
+  "firmwareVersion": "integration-fixture",
+  "hardwareMode": "BENCH_MIXED",
+  "dataSource": "MIXED",
+  "ipAddress": "192.168.4.1",
+  "bootId": "integration-boot",
+  "uptimeMs": 4200
+}

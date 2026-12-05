@@ -1,0 +1,1 @@
+{"protocolVersion":1,"deviceId":"solarshade-aabbcc112233","deviceName":"SolarShade-ESP32","firmwareVersion":"0.2.0","hardwareMode":"BENCH_SIMULATION","dataSource":"SIMULATED_ESP32","motorOutputsEnabled":false,"simulateSensors":true,"simulateMovement":true,"ipAddress":"192.168.4.1","bootId":"46e4144349eed8d5","uptimeMs":0}

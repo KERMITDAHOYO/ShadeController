@@ -1,0 +1,27 @@
+# Generated Android, Gradle and firmware build files
+build/
+.gradle/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+captures/
+*.log
+
+# Local IDE and SDK configuration
+.idea/
+*.iml
+local.properties
+.DS_Store
+
+# Local credentials and signing keys
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties

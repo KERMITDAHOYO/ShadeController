@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 858" role="img" aria-labelledby="title" font-family="Segoe UI, Arial, sans-serif"><title id="title">Solar Shade Controller wiring evidence and unresolved terminal paths</title><rect x="0" y="0" width="1300" height="858" rx="0" fill="#edf3f5" stroke="#edf3f5" stroke-width="1.4"/>
+<text x="32" y="43" font-size="28" font-weight="700" fill="#243b4a">Solar Shade Controller · Wiring evidence</text>
+<text x="32" y="69" font-size="16" font-weight="450" fill="#243b4a">Nano ESP32  /  Assembled terminal trace pending</text>
+<rect x="32" y="95" width="1236" height="410" rx="14" fill="#fff" stroke="#c6d4d9" stroke-width="1.4"/>
+<text x="51" y="124" font-size="15" font-weight="700" fill="#166c78">SIGNAL AND SENSOR PATHS</text>
+<path d="M238 241H280" fill="none" stroke="#187787" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M492 183H527V179H565" fill="none" stroke="#187787" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M492 221H531V272H565" fill="none" stroke="#187787" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M492 261H529V374H565" fill="none" stroke="#187787" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M492 307H517V454H565" fill="none" stroke="#187787" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M492 348H738V179H825" fill="none" stroke="#187787" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M492 385H763V275H825" fill="none" stroke="#187787" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M492 423H793V397H825" fill="none" stroke="#187787" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<rect x="55" y="207" width="183" height="69" rx="14" fill="#f3fbfb" stroke="#a0cbd1" stroke-width="1.4"/>
+<text x="71" y="233" font-size="16" font-weight="650" fill="#243b4a">Android app</text>
+<text x="71" y="256" font-size="13" font-weight="400" fill="#243b4a">Local Wi-Fi · IPv4</text>
+<rect x="280" y="151" width="212" height="319" rx="14" fill="#e2f3f5" stroke="#61aeb8" stroke-width="1.4"/>
+<text x="296" y="177" font-size="16" font-weight="650" fill="#243b4a">Arduino Nano ESP32</text>
+<text x="296" y="200" font-size="13" font-weight="400" fill="#243b4a">D3 / GPIO6 · upper NC</text>
+<text x="296" y="219" font-size="13" font-weight="400" fill="#243b4a">D4 / GPIO7 · lower NC</text>
+<text x="296" y="238" font-size="13" font-weight="400" fill="#243b4a">D5 / GPIO8 · retract</text>
+<text x="296" y="257" font-size="13" font-weight="400" fill="#243b4a">D6 / GPIO9 · deploy</text>
+<text x="296" y="276" font-size="13" font-weight="400" fill="#243b4a">D7 / GPIO10 · probe DQ</text>
+<text x="296" y="295" font-size="13" font-weight="400" fill="#243b4a">A0 / GPIO1 · wind junction</text>
+<text x="296" y="314" font-size="13" font-weight="400" fill="#243b4a">3V3 and GND · sensor rails</text>
+<text x="296" y="333" font-size="13" font-weight="400" fill="#243b4a">USB-C / VIN · trace required</text>
+<rect x="565" y="142" width="210" height="80" rx="14" fill="#f3fbfb" stroke="#a0cbd1" stroke-width="1.4"/>
+<text x="581" y="168" font-size="16" font-weight="650" fill="#243b4a">Upper limit switch</text>
+<text x="581" y="191" font-size="13" font-weight="400" fill="#243b4a">D3 → NC · COM → GND</text>
+<text x="581" y="210" font-size="13" font-weight="400" fill="#243b4a">HIGH = asserted or open</text>
+<rect x="565" y="235" width="210" height="80" rx="14" fill="#f3fbfb" stroke="#a0cbd1" stroke-width="1.4"/>
+<text x="581" y="261" font-size="16" font-weight="650" fill="#243b4a">Lower limit switch</text>
+<text x="581" y="284" font-size="13" font-weight="400" fill="#243b4a">D4 → NC · COM → GND</text>
+<text x="581" y="303" font-size="13" font-weight="400" fill="#243b4a">HIGH = asserted or open</text>
+<rect x="565" y="338" width="210" height="68" rx="14" fill="#f3fbfb" stroke="#a0cbd1" stroke-width="1.4"/>
+<text x="581" y="364" font-size="16" font-weight="650" fill="#243b4a">Relay input · IN1</text>
+<text x="581" y="387" font-size="13" font-weight="400" fill="#243b4a">D5 active HIGH · retract</text>
+<rect x="565" y="419" width="210" height="68" rx="14" fill="#f3fbfb" stroke="#a0cbd1" stroke-width="1.4"/>
+<text x="581" y="445" font-size="16" font-weight="650" fill="#243b4a">Relay input · IN2</text>
+<text x="581" y="468" font-size="13" font-weight="400" fill="#243b4a">D6 active HIGH · deploy</text>
+<rect x="825" y="142" width="412" height="82" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="841" y="168" font-size="16" font-weight="650" fill="#243b4a">Temperature · D7 assignment to verify</text>
+<text x="841" y="191" font-size="13" font-weight="400" fill="#243b4a">DS18B20 · DQ and pull-up to 3V3, VDD to 3V3</text>
+<text x="841" y="210" font-size="13" font-weight="400" fill="#243b4a">GND return · probe terminals and wiring pending</text>
+<rect x="825" y="237" width="412" height="103" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="841" y="263" font-size="16" font-weight="650" fill="#243b4a">Wind · A0 junction to verify</text>
+<text x="841" y="286" font-size="13" font-weight="400" fill="#243b4a">10 kΩ → brown, 10 kΩ → 3V3, 10 kΩ → GND</text>
+<text x="841" y="305" font-size="13" font-weight="400" fill="#243b4a">Blue → GND · model and ADC response pending</text>
+<text x="841" y="324" font-size="13" font-weight="400" fill="#243b4a">Open brown may still produce a plausible voltage</text>
+<rect x="825" y="353" width="412" height="123" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="841" y="379" font-size="16" font-weight="650" fill="#243b4a">Low-voltage supplies · terminal trace required</text>
+<text x="841" y="402" font-size="13" font-weight="400" fill="#243b4a">Nano regulator/source, actual rail and USB-C or VIN</text>
+<text x="841" y="421" font-size="13" font-weight="400" fill="#243b4a">Relay VCC / JD-VCC, ground/reference and trigger interface</text>
+<text x="841" y="440" font-size="13" font-weight="400" fill="#243b4a">Verify de-energized contact mapping for both channels</text>
+<text x="841" y="459" font-size="13" font-weight="400" fill="#243b4a">Verify inactive levels at reset and physical release</text>
+<rect x="32" y="523" width="1236" height="264" rx="14" fill="#fff" stroke="#c6d4d9" stroke-width="1.4"/>
+<text x="51" y="552" font-size="15" font-weight="700" fill="#98703b">RELAY CONTACTS AND WINCH POWER</text>
+<path d="M305 606H385" fill="none" stroke="#a66a2c" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M305 682H385" fill="none" stroke="#a66a2c" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M605 642H660" fill="none" stroke="#a66a2c" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M884 642H945" fill="none" stroke="#a66a2c" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<path d="M655 747H774V689" fill="none" stroke="#a66a2c" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<rect x="55" y="572" width="250" height="68" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="71" y="598" font-size="16" font-weight="650" fill="#243b4a">Retract contacts · channel 1</text>
+<text x="71" y="621" font-size="13" font-weight="400" fill="#243b4a">COM → TBD · NO → TBD · NC → TBD</text>
+<rect x="55" y="648" width="250" height="68" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="71" y="674" font-size="16" font-weight="650" fill="#243b4a">Deploy contacts · channel 2</text>
+<text x="71" y="697" font-size="13" font-weight="400" fill="#243b4a">COM → TBD · NO → TBD · NC → TBD</text>
+<rect x="385" y="593" width="220" height="98" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="401" y="619" font-size="16" font-weight="650" fill="#243b4a">Command interface</text>
+<text x="401" y="642" font-size="13" font-weight="400" fill="#243b4a">Receiver / wired handset</text>
+<text x="401" y="661" font-size="13" font-weight="400" fill="#243b4a">Mate, key and pins TBD</text>
+<text x="401" y="680" font-size="13" font-weight="400" fill="#243b4a">Retained remote path TBD</text>
+<rect x="660" y="593" width="224" height="96" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="676" y="619" font-size="16" font-weight="650" fill="#243b4a">Factory receiver</text>
+<text x="676" y="642" font-size="13" font-weight="400" fill="#243b4a">Power and motor terminals TBD</text>
+<text x="676" y="661" font-size="13" font-weight="400" fill="#243b4a">Verify actual direction</text>
+<rect x="945" y="593" width="271" height="96" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="961" y="619" font-size="16" font-weight="650" fill="#243b4a">BADLAND winch</text>
+<text x="961" y="642" font-size="13" font-weight="400" fill="#243b4a">Motor conductors and polarity TBD</text>
+<text x="961" y="661" font-size="13" font-weight="400" fill="#243b4a">Confirm installed model</text>
+<rect x="55" y="723" width="600" height="54" rx="14" fill="#fff9ef" stroke="#e4c7a2" stroke-width="1.4"/>
+<text x="71" y="749" font-size="16" font-weight="650" fill="#243b4a">Supply + / return → fuse or breaker → cutoff → receiver</text>
+<text x="71" y="772" font-size="13" font-weight="400" fill="#243b4a">Installed voltage, ratings, order and terminal labels require a trace.</text>
+<path d="M55 821h48" fill="none" stroke="#187787" stroke-width="2.1" stroke-linejoin="round"/>
+<text x="114" y="826" font-size="14" font-weight="400" fill="#243b4a">Assignment supported by attached sketch</text>
+<path d="M470 821h48" fill="none" stroke="#a66a2c" stroke-width="2.1" stroke-dasharray="6 5" stroke-linejoin="round"/>
+<text x="530" y="826" font-size="14" font-weight="400" fill="#243b4a">Proposed or unresolved terminal path</text></svg>
