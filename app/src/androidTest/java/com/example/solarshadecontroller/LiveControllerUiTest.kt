@@ -33,6 +33,7 @@ class LiveControllerUiTest {
     private val commands = mutableListOf<Pair<String, JSONObject>>()
     private val heldCommands = mutableListOf<String>()
     private val savedSettings = mutableListOf<BenchSettings>()
+    private val connectionRequests = mutableListOf<Triple<String, String, String>>()
     private var stops = 0
     private var releases = 0
 
@@ -49,6 +50,7 @@ class LiveControllerUiTest {
                             onHoldStop = { releases++ },
                             onSavePreferences = { preferences.value = it },
                             onSaveController = { savedSettings += it },
+                            onConnect = { ssid, password, token -> connectionRequests += Triple(ssid, password, token) },
                         ))
                     }
                 }
@@ -66,6 +68,49 @@ class LiveControllerUiTest {
     private fun wind() { tab("device"); scroll("wind_calibration").performClick() }
     private fun confirm() = compose.onNodeWithTag("confirm_command").assertIsEnabled().performClick()
     private fun cancel() = compose.onNodeWithTag("cancel_command").performClick()
+
+    @Test fun deviceConnectUsesFirmwareDefaultsWithoutTyping() {
+        frame.value = ShadeState()
+        launch()
+        assertTrue(connectionRequests.isEmpty())
+        tab("device")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("connect_device") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        scroll("connect_device").performClick()
+        assertEquals(Triple(BuildConfig.NANO_SSID, BuildConfig.NANO_PASSWORD, BuildConfig.NANO_API_TOKEN),
+            connectionRequests.single())
+    }
+
+    @Test fun modelFollowsNanoPositionAndOpensHardwareDetails() {
+        launch()
+        fun describe(text: String) = SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, text
+        )
+        scroll("shade_model").assert(describe("50 percent deployed"))
+        compose.runOnIdle { frame.value = frame.value.copy(positionPercent = 23.0) }
+        scroll("shade_model").assert(describe("23 percent deployed"))
+        scroll("open_shade_model").performClick()
+        compose.onNodeWithText("Shade model").assertExists()
+        scroll("model_parts").performClick()
+        compose.onNodeWithTag("screen_list").performScrollToNode(hasText("Winch and cable"))
+        compose.onNodeWithText("Winch and cable").performClick()
+        compose.onNodeWithText("Done").assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        compose.runOnIdle { frame.value = ShadeState() }
+        scroll("shade_model").assert(describe("Preview, live position unavailable"))
+    }
+
+    @Test fun catCamShowsBundledVideoAndReturnsToControls() {
+        launch()
+        tab("cat_cam")
+        compose.onNodeWithTag("cat_tv_frame").assertIsDisplayed()
+        compose.onNodeWithTag("cat_video_player").assertIsDisplayed()
+        compose.onNodeWithTag("cat_video_picker").assertDoesNotExist()
+        tab("controls")
+        scroll("deploy").assertIsEnabled()
+        compose.onNodeWithTag("cat_video_player").assertDoesNotExist()
+    }
 
     @Test fun fullTravelRequiresConfirmationAndCancelNeverSubmits() {
         launch(); tab("controls")

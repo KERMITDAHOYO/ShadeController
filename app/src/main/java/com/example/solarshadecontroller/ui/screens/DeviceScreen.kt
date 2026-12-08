@@ -11,24 +11,52 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.solarshadecontroller.data.settings.NanoConnection
+import com.example.solarshadecontroller.data.settings.NanoConnectionStore
 import com.example.solarshadecontroller.model.*
 import com.example.solarshadecontroller.ui.ShadeActions
 import com.example.solarshadecontroller.ui.components.*
 import com.example.solarshadecontroller.ui.control.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DeviceScreen(state: ShadeState, preferences: AppSettings, actions: ShadeActions, open: (String) -> Unit) {
     val connected = state.bench.phase == BenchPhase.CONNECTED
     val busy = state.bench.phase in setOf(BenchPhase.REQUESTING_WIFI, BenchPhase.VERIFYING)
-    var ssid by rememberSaveable { mutableStateOf("SolarShade-ESP32") }
-    // Credentials are ephemeral and never enter saved instance state or DataStore.
-    var password by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    var showConnection by rememberSaveable { mutableStateOf(true) }
+    val context = LocalContext.current.applicationContext
+    val store = remember(context) { NanoConnectionStore(context) }
+    val scope = rememberCoroutineScope()
+    var saved by remember { mutableStateOf(NanoConnection.defaults) }
+    var draft by remember { mutableStateOf(NanoConnection.defaults) }
+    var loaded by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveMessage by remember { mutableStateOf<String?>(null) }
+    var showConnection by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(store) {
+        saved = withContext(Dispatchers.IO) { store.read() }
+        draft = saved
+        loaded = true
+    }
+    fun saveConnection(connection: NanoConnection) {
+        if (saving || !loaded) return
+        saving = true
+        scope.launch {
+            val stored = withContext(Dispatchers.IO) { runCatching { store.save(connection) }.isSuccess }
+            if (stored) {
+                saved = connection
+                draft = connection
+            }
+            saveMessage = if (stored) "Connection details saved" else "Could not save connection details"
+            saving = false
+        }
+    }
     ScreenList {
         item { ScreenTitle("Device") }
         item {
@@ -43,24 +71,42 @@ fun DeviceScreen(state: ShadeState, preferences: AppSettings, actions: ShadeActi
                 if (connected || busy) {
                     OutlinedButton(actions.onDisconnect, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("disconnect")) { Text("Disconnect") }
                 } else {
+                    val connection = draft.copy(ssid = draft.ssid.trim())
+                    Button(
+                        onClick = { actions.onConnect(connection.ssid, connection.password, connection.token) },
+                        enabled = loaded && !saving && connection.valid,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("connect_device"),
+                    ) {
+                        Icon(Icons.Outlined.Wifi, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Connect")
+                    }
                     TextButton({ showConnection = !showConnection }) { Text(if (showConnection) "Hide connection details" else "Connection details") }
                     if (showConnection) {
-                        OutlinedTextField(ssid, { ssid = it.take(32) }, Modifier.fillMaxWidth().testTag("wifi_name"),
+                        OutlinedTextField(draft.ssid, { draft = draft.copy(ssid = it.take(32)) }, Modifier.fillMaxWidth().testTag("wifi_name"),
+                            enabled = loaded && !saving,
                             singleLine = true, label = { Text("Wi-Fi name") })
-                        OutlinedTextField(password, { password = it.take(63) }, Modifier.fillMaxWidth().testTag("wifi_password"),
+                        OutlinedTextField(draft.password, { draft = draft.copy(password = it.take(63)) }, Modifier.fillMaxWidth().testTag("wifi_password"),
+                            enabled = loaded && !saving,
                             singleLine = true, label = { Text("Wi-Fi password") }, visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                        OutlinedTextField(token, { token = it.take(128) }, Modifier.fillMaxWidth().testTag("api_token"),
+                        OutlinedTextField(draft.token, { draft = draft.copy(token = it.take(128)) }, Modifier.fillMaxWidth().testTag("api_token"),
+                            enabled = loaded && !saving,
                             singleLine = true, label = { Text("API token") }, visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                        Button(
-                            onClick = { actions.onConnect(ssid.trim(), password, token) },
-                            enabled = ssid.isNotBlank() && password.length >= 8 && token.length >= 8,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connect_device"),
-                        ) { Text("Connect") }
+                        OutlinedButton(
+                            onClick = { saveConnection(connection) },
+                            enabled = loaded && !saving && connection.valid && connection != saved,
+                            modifier = Modifier.fillMaxWidth().testTag("save_connection"),
+                        ) { Text("Save connection details") }
                         TextButton(
-                            onClick = { actions.onFind(ssid.trim(), password, token) },
-                            enabled = ssid.isNotBlank() && password.length >= 8 && token.length >= 8,
+                            onClick = { saveConnection(NanoConnection.defaults) },
+                            enabled = loaded && !saving && (saved != NanoConnection.defaults || draft != NanoConnection.defaults),
+                        ) { Text("Reset to defaults") }
+                        saveMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(
+                            onClick = { actions.onFind(connection.ssid, connection.password, connection.token) },
+                            enabled = loaded && !saving && connection.valid,
                             modifier = Modifier.testTag("find_device"),
                         ) { Text("Find nearby Nano") }
                         TextButton(onClick = actions.onOpenWifiSettings) { Text("Open Wi-Fi settings") }

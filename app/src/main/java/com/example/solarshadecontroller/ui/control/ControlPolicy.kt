@@ -26,7 +26,11 @@ fun commandAvailable(state: ShadeState, type: String, fields: JSONObject? = null
             state.movement == Movement.STOPPED && device.motionInputsReady() && device.permitsDirection(type == "FULL_DEPLOY")
         "TARGET_POSITION" -> state.mode == OperatingMode.MANUAL && state.movement == Movement.STOPPED &&
             device.motionInputsReady() && device.positionReady && device.positionTargets &&
-            (fields?.opt("targetPercent") as? Number)?.toDouble()?.let { it in 0.0..100.0 && it % 1.0 == 0.0 } == true
+            (fields?.opt("targetPercent") as? Number)?.toDouble()?.let { target ->
+                val position = state.positionPercent ?: return@let false
+                target in 0.0..100.0 && target % 1.0 == 0.0 &&
+                    (target == position || device.permitsDirection(target > position))
+            } == true
         "SET_MODE" -> fields?.optString("mode") != "AUTO" || device.autoReady
         "CAL_BEGIN" -> state.mode == OperatingMode.MANUAL && device.motionInputsReady() && state.movement == Movement.STOPPED
         "CONFIRM_ENDPOINT" -> state.movement == Movement.STOPPED &&

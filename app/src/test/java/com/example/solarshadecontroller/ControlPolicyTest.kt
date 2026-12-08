@@ -36,12 +36,15 @@ class ControlPolicyTest {
         )))
         assertFalse(holdAvailable(lowerAsserted, deploy = true))
         assertTrue(holdAvailable(lowerAsserted, deploy = false))
+        assertFalse(commandAvailable(lowerAsserted, "TARGET_POSITION", JSONObject().put("targetPercent", 80)))
+        assertTrue(commandAvailable(lowerAsserted, "TARGET_POSITION", JSONObject().put("targetPercent", 20)))
         assertFalse(commandAvailable(state, "SET_MODE", JSONObject().put("mode", "AUTO")))
         assertTrue(commandAvailable(state, "SET_MODE", JSONObject().put("mode", "MANUAL")))
     }
 
     private fun ready() = ShadeState(
         connection = ConnectionState.ESP32_CONNECTED,
+        positionPercent = 50.0,
         bench = BenchLinkState(
             phase = BenchPhase.CONNECTED,
             telemetryFresh = true,

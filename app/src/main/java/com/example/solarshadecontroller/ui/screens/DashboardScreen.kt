@@ -3,6 +3,7 @@ package com.example.solarshadecontroller.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Air
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -15,14 +16,20 @@ import com.example.solarshadecontroller.ui.components.*
 import com.example.solarshadecontroller.ui.control.hasTelemetry
 
 @Composable
-fun DashboardScreen(state: ShadeState, preferences: AppSettings, openDevice: () -> Unit) {
+fun DashboardScreen(state: ShadeState, preferences: AppSettings, openDevice: () -> Unit, openModel: () -> Unit) {
     val live = hasTelemetry(state)
     val board = state.bench.telemetry
     ScreenList {
         item { ScreenTitle("Dashboard") }
         item {
             Panel {
-                SectionLabel("Shade position")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    SectionLabel("Shade position")
+                    IconButton(onClick = openModel, modifier = Modifier.testTag("open_shade_model")) {
+                        Icon(Icons.Outlined.OpenInFull, "Expand shade model")
+                    }
+                }
                 if (live) Text(
                     (if (state.mode == OperatingMode.AUTO) "Auto" else "Manual") + " · " +
                         if (state.stopLatched && state.movement == Movement.STOPPED) "Paused" else state.movement.readable(),
@@ -35,6 +42,7 @@ fun DashboardScreen(state: ShadeState, preferences: AppSettings, openDevice: () 
                     Text("Retracted", style = MaterialTheme.typography.labelMedium)
                     Text("Deployed", style = MaterialTheme.typography.labelMedium)
                 }
+                ShadeModelView(state)
             }
         }
         item {

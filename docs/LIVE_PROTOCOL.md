@@ -47,7 +47,7 @@ The writable settings are:
 - `windReferenceMillivolts`, `windReferenceMph`, `windCheckMillivolts`, `windCheckMph`
 - `windCalibrated`, `protectivePathsVerified`, `windDisconnectVerified`
 
-Android computes gain as measured reference mph divided by the difference between reference and zero voltage. It checks a second speed and calculates the high-wind voltage from the saved gain. The firmware validates the record and owns persistent storage. Settings readback includes `revision`, `deploySeconds`, `retractSeconds`, `calibrated`, `jogTimeoutMs` and `sessionTimeoutMs`. The two travel times are only written by the verified endpoints workflow. Auto protective verification remains a commissioning decision in the firmware even if calibration values exist.
+Android computes gain as measured reference mph divided by the difference between reference and zero voltage. It checks a second speed and calculates the high-wind voltage from the saved gain. The firmware validates the record and owns persistent storage. Settings readback includes `revision`, `deploySeconds`, `retractSeconds`, `calibrated`, `jogTimeoutMs` and `sessionTimeoutMs`. The two travel times are only written by the verified endpoints workflow. The two verification booleans are retained in v3 settings and read back unchanged on a successful save. Auto authorization uses the firmware commissioning flags, measured disconnect band and live eligibility.
 
 The independent Nano limits are 650 ms for the active hold and 1200 ms for the manual session. The normal Android heartbeat renews the manual session. It does not renew the held action. App stop, release and close are bounded by delivery. Expiry is enforced by the firmware control task.
 

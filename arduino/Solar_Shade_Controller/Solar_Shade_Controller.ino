@@ -1,17 +1,17 @@
 /* Solar Shade Controller — Nano ESP32, protocol v3.
  * Based on supplied 0.3.1-relay-bench: D3/D4 NC limits; D5 IN1 retract,
  * D6 IN2 deploy, active HIGH. No simulated runtime values.
- * Delivered build: live diagnostics. Loaded outputs, Auto and unverified D7
- * wiring are gated off. Commission only after recorded hardware evidence.
+ * Live manual control and D7 temperature. Auto requires the installed
+ * protective stop paths and a measured wind-disconnect band. Boot is stopped.
  */
 #ifndef SHADE_ENABLE_LOADED_OUTPUTS
-#define SHADE_ENABLE_LOADED_OUTPUTS 0
+#define SHADE_ENABLE_LOADED_OUTPUTS 1
 #endif
 #ifndef SHADE_ENABLE_AUTO
-#define SHADE_ENABLE_AUTO 0
+#define SHADE_ENABLE_AUTO 1
 #endif
 #ifndef SHADE_ENABLE_DS18B20
-#define SHADE_ENABLE_DS18B20 0
+#define SHADE_ENABLE_DS18B20 1
 #endif
 #ifndef SHADE_VERIFIED_PROTECTIVE_PATHS
 #define SHADE_VERIFIED_PROTECTIVE_PATHS 0
@@ -41,16 +41,59 @@
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
+
+// Arduino generates function prototypes before the first function definition.
+// Make the sketch's parameter and return types visible to that preprocessor.
+enum class Direction : uint8_t;
+enum class Purpose : uint8_t;
+enum class Stage : uint8_t;
+enum class CommandType : uint8_t;
+struct SavedSettings;
+struct StatusSnapshot;
+struct CommandRequest;
+struct TemperatureAcquisition;
+struct Reply;
+
 constexpr int kProtocolVersion=3;
-constexpr char kFirmwareVersion[]="1.0.0-live-diagnostics";
+constexpr char kFirmwareVersion[]="1.1.0-live";
 constexpr char kApName[]="SolarShade-ESP32",kApPassword[]="shade123";
 constexpr char kTokenHeader[]="X-Shade-Token",kApiToken[]="shade-api";
 constexpr size_t kMaxBodyBytes=3072,kWindWindow=32;
 constexpr int kUpperPin=D3,kLowerPin=D4,kRetractRelayPin=D5,kDeployRelayPin=D6;
 constexpr int kTemperaturePin=D7,kWindPin=A0;
+// Optional extra NO contact wires; assign unused Arduino D labels only after
+// verifying the SPDT contacts. -1 keeps the original NC-only wiring/profile.
+#ifndef SHADE_UPPER_NO_PIN
+#define SHADE_UPPER_NO_PIN -1
+#endif
+#ifndef SHADE_LOWER_NO_PIN
+#define SHADE_LOWER_NO_PIN -1
+#endif
+constexpr int kUpperNoPin=SHADE_UPPER_NO_PIN,kLowerNoPin=SHADE_LOWER_NO_PIN;
+constexpr bool validNoPin(int pin) {
+  return pin==-1||pin==D0||pin==D1||pin==D2||pin==D3||pin==D4||pin==D5||pin==D6||
+    pin==D7||pin==D8||pin==D9||pin==D10||pin==D11||pin==D12||pin==D13;
+}
+constexpr bool conflictsWithAssignedPin(int pin) {
+  return pin>=0&&(pin==kUpperPin||pin==kLowerPin||pin==kRetractRelayPin||
+    pin==kDeployRelayPin||pin==kTemperaturePin||pin==kWindPin);
+}
+static_assert(validNoPin(kUpperNoPin)&&validNoPin(kLowerNoPin),"NO witness pins require Arduino D0..D13 labels or -1");
+static_assert(!conflictsWithAssignedPin(kUpperNoPin)&&!conflictsWithAssignedPin(kLowerNoPin),"NO witness pins conflict with assigned controller pins");
+static_assert(kUpperNoPin<0||kLowerNoPin<0||kUpperNoPin!=kLowerNoPin,"NO witness pins must differ");
 constexpr uint64_t kSwitchReleaseMs=35,kControlPeriodMs=10,kJogLeaseMs=650;
 constexpr uint64_t kManualLeaseMs=1200,kRelayChangeoverMs=100,kMaxStrokeMs=45000;
 constexpr uint64_t kUncalibratedHomeMs=30000,kSensorStaleMs=1800,kWindPeriodMs=20;
+// Commissioning guard, not a measured switch-release time. Verify this bound on
+// the actual mechanism before loading outputs; a stuck/open departure NC must stop.
+#ifndef SHADE_DEPARTURE_RELEASE_TIMEOUT_MS
+#define SHADE_DEPARTURE_RELEASE_TIMEOUT_MS 2000
+#endif
+constexpr uint64_t kDepartureReleaseMs=SHADE_DEPARTURE_RELEASE_TIMEOUT_MS;
+static_assert(kDepartureReleaseMs>kSwitchReleaseMs&&kDepartureReleaseMs<=kMaxStrokeMs,
+              "Departure release timeout must be bounded and exceed release debounce");
+// Bounded contact transition guards, not measured properties of this mechanism.
+constexpr uint64_t kNoStableMs=35,kNoMismatchMs=150,kEndpointWitnessMs=250;
 constexpr float kMinimumSignalSpanMv=5;
 constexpr bool kOpenWindBandConfigured=SHADE_WIND_OPEN_MIN_MV>0 &&
     SHADE_WIND_OPEN_MAX_MV>SHADE_WIND_OPEN_MIN_MV && SHADE_WIND_OPEN_MAX_MV<=3250;
@@ -70,6 +113,27 @@ struct LimitInput {
     if(!lowPending) { lowSince=now;lowPending=true; }
     if(now-lowSince>=kSwitchReleaseMs) { active=false;known=true; }
   }
+};
+struct NoWitness {
+  bool known=false,closed=false,candidate=false,sampling=false;
+  bool mismatching=false,mismatch=false,activePair=false;
+  uint64_t changedAt=0,mismatchSince=0,activeSince=0;
+  void sample(bool rawClosed,const LimitInput& nc,uint64_t now) {
+    if(!sampling||candidate!=rawClosed) { sampling=true;candidate=rawClosed;changedAt=now; }
+    if(now-changedAt>=kNoStableMs) { known=true;closed=candidate; }
+    const bool different=known&&nc.known&&closed!=nc.active;
+    if(different) {
+      if(!mismatching) { mismatching=true;mismatchSince=now; }
+      mismatch=now-mismatchSince>=kNoMismatchMs;
+    } else { mismatching=false;mismatch=false; }
+    const bool active=known&&nc.known&&nc.active&&closed&&candidate==closed;
+    if(active&&!activePair) activeSince=now;
+    activePair=active;
+  }
+  bool stableMatch(const LimitInput& nc) const {
+    return known&&nc.known&&candidate==closed&&closed==nc.active&&!mismatching;
+  }
+  bool corroborates(uint64_t now) const { return activePair&&now-activeSince>=kNoStableMs; }
 };
 struct Session {
   static constexpr size_t kFrameCount=48;
@@ -101,6 +165,8 @@ struct Controller {
   bool stopLatched=true,controlTaskReady=false,ioReady=false,automatic=false,positionKnown=false,hasTarget=false;
   bool calActive=false,pendingUpper=false,pendingLower=false,oppositeReleased=false,commitPending=false;
   bool windTrip=false;
+  bool autoEndpointPending=false;Direction autoEndpointDirection=Direction::Stopped;
+  uint64_t autoEndpointSince=0;
   float position=0,target=0,candidateDeploy=0,candidateRetract=0;uint16_t latchedFaults=0;
   uint64_t lastTick=0,motionStarted=0,travelDeadline=0,jogDeadline=0,relayStoppedAt=0;
   char jogId[48]={};Reading temperature,wind;uint64_t temperatureAt=0,windAt=0;
@@ -117,7 +183,7 @@ struct CommandRequest {
   CommandType type=CommandType::Invalid;Direction direction=Direction::Stopped;Purpose purpose=Purpose::Jog;
   bool automatic=false,hasProof=false,upper=false;uint64_t observed=0;float target=0;
 };
-Controller controller;LimitInput upperSwitch,lowerSwitch;
+Controller controller;LimitInput upperSwitch,lowerSwitch;NoWitness upperNo,lowerNo;
 SemaphoreHandle_t controllerMutex=nullptr;WebServer server(80);bool serverStarted=false;
 char bootId[24]={},deviceId[32]={};OneWire thermometer;
 static uint64_t uptimeMs() { return static_cast<uint64_t>(esp_timer_get_time())/1000; }
@@ -187,6 +253,7 @@ static void abortCalibration() {
   }
 }
 static void safeHold(uint64_t now,bool abort=true) {
+  controller.autoEndpointPending=false;
   if(abort&&(strokeInProgress()||controller.purpose==Purpose::Rehome)) {
     if(controller.purpose==Purpose::Rehome&&!controller.calActive) controller.stage=Stage::Aborted;
     abortCalibration();controller.positionKnown=false;
@@ -196,19 +263,29 @@ static void safeHold(uint64_t now,bool abort=true) {
 static uint16_t currentFaults() {
   uint16_t faults=controller.latchedFaults;if(!controller.controlTaskReady||!controller.ioReady) faults|=FaultTelemetry;
   if(upperSwitch.known&&lowerSwitch.known&&upperSwitch.active&&lowerSwitch.active) faults|=FaultLimits;
+  if((kUpperNoPin>=0&&upperNo.mismatch)||(kLowerNoPin>=0&&lowerNo.mismatch)) faults|=FaultUnexpectedLimit;
   if(controller.temperature.validity!=Validity::Valid) faults|=FaultTemperature;
   if(!controller.windSampleValid) faults|=FaultWind;return faults;
 }
+static bool windDisconnectBandIsSeparate(const SavedSettings& settings) {
+  if (!kOpenWindBandConfigured) return false;
+  const float highest = fmaxf(settings.highWindMillivolts,
+      fmaxf(settings.windReferenceMillivolts, settings.windCheckMillivolts));
+  return SHADE_WIND_OPEN_MAX_MV <= settings.windZeroMillivolts - kMinimumSignalSpanMv ||
+      SHADE_WIND_OPEN_MIN_MV >= highest + kMinimumSignalSpanMv;
+}
 static const char* autoBlockedReason() {
   if(!SHADE_ENABLE_LOADED_OUTPUTS) return "Output commissioning required";
-  if(!SHADE_ENABLE_AUTO) return "Auto protective-path verification required";
-  if(!SHADE_VERIFIED_PROTECTIVE_PATHS||!SHADE_VERIFIED_WIND_DISCONNECT) return "Recorded hardware evidence required";
-  if(!controller.settings.protectivePathsVerified) return "Protective stop paths unverified";
+  if(!SHADE_ENABLE_AUTO) return "Auto disabled in firmware";
+  if(!SHADE_VERIFIED_PROTECTIVE_PATHS) return "Verify protective stop paths";
+  if(!SHADE_VERIFIED_WIND_DISCONNECT||!kOpenWindBandConfigured) return "Measure wind cable-disconnect voltage";
   if(!controller.settings.windCalibrated) return "Wind calibration needed";
-  if(!kOpenWindBandConfigured) return "Measured wind disconnect band needed";
-  if(!controller.settings.windDisconnectVerified) return "Wind cable-disconnect response unverified";
+  if(!windDisconnectBandIsSeparate(controller.settings)) return "Wind disconnect band overlaps calibrated range";
   if(!controller.settings.calibrated) return "Winch calibration needed";
   if(!controller.positionKnown) return "Re-home needed";
+  if(controller.motion==Direction::Stopped&&
+     ((kUpperNoPin>=0&&!upperNo.stableMatch(upperSwitch))||
+      (kLowerNoPin>=0&&!lowerNo.stableMatch(lowerSwitch)))) return "Endpoint contact verification needed";
   if(controller.temperature.validity!=Validity::Valid) return "Temperature unavailable";
   if(!controller.windSampleValid||controller.wind.validity!=Validity::Valid) return "Wind unavailable";
   if(currentFaults()) return "Controller fault";
@@ -229,6 +306,7 @@ static bool mayStart(Direction d,bool supervised,uint64_t now) {
     (controller.lastRelay==Direction::Stopped||d==controller.lastRelay||now-controller.relayStoppedAt>=kRelayChangeoverMs);
 }
 static void invalidateSession(uint64_t now,bool expired) {
+  if(controller.autoEndpointPending) { safeHold(now,false);controller.positionKnown=false; }
   if(controller.purpose!=Purpose::Automatic&&controller.motion!=Direction::Stopped) {
     if(expired) controller.latchedFaults|=FaultConnection;safeHold(now);
   }
@@ -240,17 +318,18 @@ static void invalidateSession(uint64_t now,bool expired) {
 static void reachedLimit(uint64_t now) {
   const Purpose purpose=controller.purpose;const Direction motion=controller.motion;
   const float seconds=static_cast<float>(now-controller.motionStarted)/1000;
-  const bool nearExpected = controller.positionKnown && controller.settings.calibrated &&
-      (motion==Direction::Deploy ? controller.position>=90.0f : controller.position<=10.0f);
   stopMovement(now);
-  // Commissioned AUTO may retain a normal endpoint after a plausible stroke from a trusted
-  // reference. An unexpected/open NC input never creates a reference or a calibration time.
-  if (purpose==Purpose::Automatic && nearExpected && controller.settings.protectivePathsVerified) {
-    controller.position=motion==Direction::Deploy ? 100.0f : 0.0f;
-    return;
-  }
+  // A single NC input cannot distinguish an endpoint from broken continuity.
+  // Elapsed position and commissioning flags are not independent endpoint proof.
+  // Pause AUTO and use the existing physical-verification flow before rearming.
   controller.stopLatched=true;controller.positionKnown=false;
   controller.pendingUpper=motion==Direction::Retract;controller.pendingLower=motion==Direction::Deploy;
+  if(purpose==Purpose::Automatic&&
+     ((motion==Direction::Retract&&kUpperNoPin>=0)||(motion==Direction::Deploy&&kLowerNoPin>=0))) {
+    // Keep both outputs off while the optional second contact settles. Only a
+    // continuously corroborated pair may retain AUTO's reference and arm state.
+    controller.autoEndpointPending=true;controller.autoEndpointDirection=motion;controller.autoEndpointSince=now;
+  }
   if(purpose==Purpose::CalDeploy||purpose==Purpose::CalRetract) {
     if(!finiteBetween(seconds,1,45)) { controller.latchedFaults|=FaultUnexpectedLimit;abortCalibration();return; }
     if(purpose==Purpose::CalDeploy) { controller.candidateDeploy=seconds;controller.stage=Stage::VerifyLower; }
@@ -261,6 +340,8 @@ static void startAutomatic(uint64_t now,Direction direction);
 // Independent control task; no sockets, flash, conversion waits or Serial work.
 static void controllerTick(uint64_t now) {
   upperSwitch.sample(digitalRead(kUpperPin)==HIGH,now);lowerSwitch.sample(digitalRead(kLowerPin)==HIGH,now);
+  if(kUpperNoPin>=0) upperNo.sample(digitalRead(kUpperNoPin)==LOW,upperSwitch,now);
+  if(kLowerNoPin>=0) lowerNo.sample(digitalRead(kLowerNoPin)==LOW,lowerSwitch,now);
   if(controller.temperatureAt==0||now-controller.temperatureAt>=kSensorStaleMs) controller.temperature.validity=Validity::Unavailable;
   if(controller.windAt==0||now-controller.windAt>=kSensorStaleMs) { controller.windSampleValid=false;controller.wind.validity=Validity::Unavailable; }
   if (controller.wind.validity==Validity::Valid && controller.settings.windCalibrated) {
@@ -271,14 +352,41 @@ static void controllerTick(uint64_t now) {
   }
   if(controller.session.active()&&now>=controller.session.deadline) invalidateSession(now,true);
   const uint64_t elapsed=controller.lastTick?now-controller.lastTick:0;controller.lastTick=now;
+  if((kUpperNoPin>=0&&upperNo.mismatch)||(kLowerNoPin>=0&&lowerNo.mismatch)) {
+    controller.latchedFaults|=FaultUnexpectedLimit;safeHold(now);controller.positionKnown=false;
+    controller.pendingUpper=false;controller.pendingLower=false;return;
+  }
+  if(controller.autoEndpointPending) {
+    const bool upper=controller.autoEndpointDirection==Direction::Retract;
+    const bool asserted=upper?upperSwitch.known&&upperSwitch.active:lowerSwitch.known&&lowerSwitch.active;
+    const NoWitness& witness=upper?upperNo:lowerNo;
+    if(!asserted||!controller.automatic||outputsInhibited()||currentFaults()) {
+      if(!asserted) controller.latchedFaults|=FaultUnexpectedLimit;
+      safeHold(now);controller.positionKnown=false;
+      controller.pendingUpper=false;controller.pendingLower=false;return;
+    }
+    if(witness.corroborates(now)) {
+      controller.position=upper?0:100;controller.positionKnown=true;controller.stopLatched=false;
+      controller.pendingUpper=false;controller.pendingLower=false;controller.stage=Stage::Idle;
+      controller.autoEndpointPending=false;return;
+    }
+    if(now-controller.autoEndpointSince>=kEndpointWitnessMs) {
+      controller.latchedFaults|=FaultUnexpectedLimit;safeHold(now);controller.positionKnown=false;
+      controller.pendingUpper=false;controller.pendingLower=false;
+    }
+    return;
+  }
   if(controller.motion!=Direction::Stopped) {
     const bool matching=controller.motion==Direction::Deploy?lowerSwitch.active:upperSwitch.active;
     const bool opposite=controller.motion==Direction::Deploy?upperSwitch.active:lowerSwitch.active;
     if(!opposite) controller.oppositeReleased=true;
+    const bool departureStuck=opposite&&!controller.oppositeReleased&&
+        now-controller.motionStarted>=kDepartureReleaseMs;
     const uint16_t blocking=currentFaults()&~(FaultTemperature|FaultWind);
-    if(blocking||(opposite&&controller.oppositeReleased)) {
-      if(opposite&&controller.oppositeReleased) controller.latchedFaults|=FaultUnexpectedLimit;
-      safeHold(now);controller.positionKnown=false;return;
+    if(blocking||departureStuck||(opposite&&controller.oppositeReleased)) {
+      if(departureStuck||(opposite&&controller.oppositeReleased)) controller.latchedFaults|=FaultUnexpectedLimit;
+      safeHold(now);controller.positionKnown=false;
+      controller.pendingUpper=false;controller.pendingLower=false;return;
     }
     if(matching) { reachedLimit(now);return; }
     if(controller.jogId[0]&&now>=controller.jogDeadline) { controller.latchedFaults|=FaultConnection;safeHold(now);return; }
@@ -329,6 +437,7 @@ static Reply beginMotion(Direction d,Purpose purpose,uint64_t observed,const cha
   if(purpose==Purpose::Rehome) maximum=controller.settings.calibrated?static_cast<uint64_t>(fminf(45000,controller.settings.retractSeconds*1200)):kUncalibratedHomeMs;
   else if(!supervised&&controller.settings.calibrated) maximum=static_cast<uint64_t>(fminf(45000,(d==Direction::Deploy?controller.settings.deploySeconds:controller.settings.retractSeconds)*1200));
   controller.motion=d;controller.purpose=purpose;controller.motionStarted=now;controller.travelDeadline=now+maximum;
+  controller.autoEndpointPending=false;
   controller.oppositeReleased=!(d==Direction::Deploy?upperSwitch.active:lowerSwitch.active);
   controller.hasTarget=purpose==Purpose::Full||purpose==Purpose::Automatic;controller.target=target;controller.stopLatched=false;
   if(jogId) { snprintf(controller.jogId,sizeof(controller.jogId),"%s",jogId);controller.jogDeadline=observed+kJogLeaseMs; }
@@ -360,6 +469,7 @@ static Reply applyCommand(const CommandRequest& r,uint64_t now) {
       if(r.automatic) { controller.session.renew(r.observed);controllerTick(now); }return {200,r.automatic?"Auto enabled":"Manual selected"};
     case CommandType::AckFaults:
       if(controller.motion!=Direction::Stopped) return {422,"Stop before acknowledging"};
+      if(controller.autoEndpointPending) safeHold(now,false);
       controller.latchedFaults&=FaultTelemetry|FaultStorage;
       if(currentFaults()&~(FaultTemperature|FaultWind)) return {422,"Fault cause remains"};return {200,"Recovered motion faults acknowledged; select mode deliberately"};
     case CommandType::CalBegin:
@@ -373,6 +483,7 @@ static Reply applyCommand(const CommandRequest& r,uint64_t now) {
       const bool active=r.upper?upperSwitch.known&&upperSwitch.active:lowerSwitch.known&&lowerSwitch.active;
       if(!active||(upperSwitch.active&&lowerSwitch.active)||!(r.upper?controller.pendingUpper:controller.pendingLower)) return {422,"Matching endpoint assertion required; inspect NC continuity"};
       if(currentFaults()&~(FaultTemperature|FaultWind)) return {422,"Resolve motion fault before confirming endpoint"};
+      controller.autoEndpointPending=false;
       controller.position=r.upper?0:100;controller.positionKnown=true;controller.pendingUpper=false;controller.pendingLower=false;
       if(controller.calActive&&controller.stage==Stage::VerifyReturn&&r.upper) {
         if(!finiteBetween(controller.candidateDeploy,1,45)||!finiteBetween(controller.candidateRetract,1,45)) return {422,"Both complete strokes required"};
@@ -851,35 +962,99 @@ static void publishTemperature(uint64_t now, bool valid, float celsius) {
   controller.temperature.value = celsius;
   xSemaphoreGive(controllerMutex);
 }
-static void serviceTemperature(uint64_t now) {
-  if (!SHADE_ENABLE_DS18B20) return;
-  static bool converting = false;
-  static uint64_t next = 0;
-  if (now < next) return;
-  if (!thermometer.reset()) {
-    publishTemperature(now, false, 0);
-    converting = false;
-    next = now + 750;
-    return;
-  }
-  // Verify a single externally powered DS18B20 on the commissioned bus.
-  thermometer.skip();
-  if (!converting) {
-    thermometer.write(0x44, 0);
-    converting = true;
-    next = now + 750;
-    return;
-  }
-  thermometer.write(0xBE);
+struct TemperatureAcquisition {
+  bool converting = false;
+  uint64_t next = 0;
+  uint8_t address[8] = {}, markerHigh = 0, markerLow = 0;
+};
+static TemperatureAcquisition temperatureAcquisition;
+
+static bool selectTemperatureDevice(const uint8_t address[8]) {
+  if (!thermometer.reset()) return false;
+  thermometer.select(address);
+  return true;
+}
+static bool readTemperatureScratchpad(const uint8_t address[8], uint8_t scratch[9]) {
+  if (!selectTemperatureDevice(address)) return false;
+  thermometer.write(0xBE); // Read Scratchpad, including its CRC.
+  for (unsigned i = 0; i < 9; ++i) scratch[i] = thermometer.read();
+  return OneWire::crc8(scratch, 8) == scratch[8] && scratch[5] == 0xff &&
+      scratch[6] == 0x0c && scratch[7] == 0x10;
+}
+static bool writeTemperatureMarker(const uint8_t address[8], uint8_t high, uint8_t low) {
+  if (!selectTemperatureDevice(address)) return false;
+  // TH/TL are unused by this controller. Write RAM only; NEVER Copy Scratchpad (0x48).
+  // The actual Auto thresholds remain the Nano's separate persisted settings.
+  thermometer.write(0x4E);
+  thermometer.write(high);
+  thermometer.write(low);
+  thermometer.write(0x7F); // Explicit 12-bit conversion, maximum 750 ms.
   uint8_t scratch[9];
-  for (uint8_t& byte : scratch) byte = thermometer.read();
+  return readTemperatureScratchpad(address, scratch) && scratch[2] == high &&
+      scratch[3] == low && scratch[4] == 0x7f;
+}
+static bool prepareTemperatureConversion(TemperatureAcquisition& acquisition) {
+  thermometer.reset_search();
+  uint8_t other[8];
+  if (!thermometer.search(acquisition.address) || acquisition.address[0] != 0x28 ||
+      OneWire::crc8(acquisition.address, 7) != acquisition.address[7] || thermometer.search(other))
+    return false; // Exactly one CRC-identified DS18B20; never broadcast a reading.
+  if (!selectTemperatureDevice(acquisition.address)) return false;
+  thermometer.write(0xB4); // Read Power Supply: this build requires external VDD.
+  if (thermometer.read_bit() != 1) return false;
+
+  // A power-on reset restores TH/TL/config from EEPROM along with the 85 C default.
+  // First prove Recall E2 actually changed verified RAM, so a missed command cannot
+  // make an old RAM marker masquerade as the EEPROM baseline. Two different probes
+  // also handle an EEPROM alarm pair that happens to equal one of the probes.
+  constexpr uint8_t probes[2][2] = {{0xa5, 0x5a}, {0x3c, 0xc3}};
+  bool baselineKnown = false;
+  uint8_t scratch[9];
+  for (const auto& probe : probes) {
+    if (!writeTemperatureMarker(acquisition.address, probe[0], probe[1]) ||
+        !selectTemperatureDevice(acquisition.address)) return false;
+    thermometer.write(0xB8); // Recall only; no EEPROM wear or persistent alarm edit.
+    bool recalled = false;
+    for (unsigned slot = 0; slot < 32; ++slot) {
+      if (thermometer.read_bit() == 1) { recalled = true; break; }
+    }
+    if (!recalled || !readTemperatureScratchpad(acquisition.address, scratch)) return false;
+    if (scratch[2] != probe[0] || scratch[3] != probe[1]) { baselineKnown = true; break; }
+  }
+  if (!baselineKnown) return false;
+  acquisition.markerHigh = scratch[2] ^ 0x80;
+  acquisition.markerLow = scratch[3] ^ 0x80;
+  if (!writeTemperatureMarker(acquisition.address, acquisition.markerHigh, acquisition.markerLow) ||
+      !selectTemperatureDevice(acquisition.address)) return false;
+  thermometer.write(0x44, 0); // Externally powered conversion; DQ is not held high.
+  // A ready bit alone could mean the Convert command never arrived. Observe busy
+  // first, then require completion plus the same volatile marker and valid CRC.
+  return thermometer.read_bit() == 0;
+}
+static void serviceTemperature(uint64_t now) {
+  if (!SHADE_ENABLE_DS18B20 || now < temperatureAcquisition.next) return;
+  auto& acquisition = temperatureAcquisition;
+  if (!acquisition.converting) {
+    if (!prepareTemperatureConversion(acquisition)) {
+      publishTemperature(now, false, 0);
+      acquisition.next = now + 750;
+      return;
+    }
+    acquisition.converting = true;
+    acquisition.next = uptimeMs() + 750; // Start timing after bus setup, not before it.
+    return;
+  }
+  uint8_t scratch[9] = {};
+  const bool completed = thermometer.read_bit() == 1;
+  const bool intact = completed && readTemperatureScratchpad(acquisition.address, scratch) &&
+      scratch[2] == acquisition.markerHigh && scratch[3] == acquisition.markerLow && scratch[4] == 0x7f;
   const int16_t raw = static_cast<int16_t>(uint16_t(scratch[0]) | (uint16_t(scratch[1]) << 8));
   const float celsius = static_cast<float>(raw) / 16.0f;
-  const bool valid = OneWire::crc8(scratch, 8) == scratch[8] && scratch[5] == 0xff &&
-      scratch[6] == 0x0c && scratch[7] == 0x10 && finiteBetween(celsius, -55, 125);
-  publishTemperature(now, valid, celsius);
-  converting = false;
-  next = now + 100;
+  // Genuine 85 C is accepted only after this proved conversion. A reset's 85 C
+  // cannot satisfy the marker check because EEPROM contains a different pair.
+  publishTemperature(now, intact && finiteBetween(celsius, -55, 125), celsius);
+  acquisition.converting = false;
+  acquisition.next = now + 100;
 }
 static void serviceWind(uint64_t now) {
   static uint64_t next = 0;
@@ -934,6 +1109,8 @@ void setup() {
   initializeOutputs();
   pinMode(kUpperPin, INPUT_PULLUP);
   pinMode(kLowerPin, INPUT_PULLUP);
+  if(kUpperNoPin>=0) pinMode(kUpperNoPin, INPUT_PULLUP);
+  if(kLowerNoPin>=0) pinMode(kLowerNoPin, INPUT_PULLUP);
   analogReadResolution(12);
   analogSetPinAttenuation(kWindPin, ADC_11db);
   if (SHADE_ENABLE_DS18B20) thermometer.begin(digitalPinToGPIONumber(kTemperaturePin));

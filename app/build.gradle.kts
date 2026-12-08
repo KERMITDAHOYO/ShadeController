@@ -3,6 +3,15 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val nanoSketch = providers.fileContents(
+    rootProject.layout.projectDirectory.file("arduino/Solar_Shade_Controller/Solar_Shade_Controller.ino")
+).asText.get()
+
+fun nanoString(name: String): String =
+    requireNotNull(Regex("""\b${Regex.escape(name)}\[\]\s*=\s*("[^"\\\r\n]*")""").find(nanoSketch)) {
+        "Expected a plain string literal for $name in the Nano firmware"
+    }.groupValues[1]
+
 android {
     namespace = "com.example.solarshadecontroller"
     compileSdk {
@@ -13,8 +22,11 @@ android {
         applicationId = "com.example.solarshadecontroller"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "3.2"
+        buildConfigField("String", "NANO_SSID", nanoString("kApName"))
+        buildConfigField("String", "NANO_PASSWORD", nanoString("kApPassword"))
+        buildConfigField("String", "NANO_API_TOKEN", nanoString("kApiToken"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     sourceSets.getByName("test").resources.directories.add(rootProject.file("arduino/tests/fixtures").absolutePath)
 }

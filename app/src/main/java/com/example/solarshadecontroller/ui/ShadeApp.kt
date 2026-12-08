@@ -1,5 +1,8 @@
 package com.example.solarshadecontroller.ui
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -41,6 +44,7 @@ private val destinations = listOf(
     Destination("dashboard", "Dashboard", Icons.Outlined.Dashboard),
     Destination("controls", "Control", Icons.Outlined.Tune),
     Destination("device", "Device", Icons.Outlined.Memory),
+    Destination("cat_cam", "Cat Cam", Icons.Outlined.Pets),
 )
 
 data class CommandProposal(
@@ -120,20 +124,23 @@ fun ShadeApp(state: ShadeState, settings: AppSettings, actions: ShadeActions = S
     val canStop = state.bench.phase == BenchPhase.CONNECTED
     val selectedTab = when (route) {
         "advanced" -> "controls"
+        "model" -> "dashboard"
         "winch", "wind", "diagnostics" -> "device"
         else -> route
     }
     CompositionLocalProvider(LocalHoldCancellation provides cancellation) {
         Scaffold(
             topBar = {
-                Surface {
+                if (route == "cat_cam") {
+                    Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                } else Surface {
                     Row(
                         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Solar Shade", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         LinkBadge(state)
                     }
                 }
@@ -144,7 +151,7 @@ fun ShadeApp(state: ShadeState, settings: AppSettings, actions: ShadeActions = S
                         if (stopRoute || state.movement != Movement.STOPPED) {
                             StopButton(::stop, canStop, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                         }
-                        NavigationBar(tonalElevation = 0.dp) {
+                        NavigationBar(tonalElevation = 0.dp, containerColor = MaterialTheme.colorScheme.surface) {
                             destinations.forEach { destination ->
                                 NavigationBarItem(
                                     selected = selectedTab == destination.route,
@@ -159,13 +166,25 @@ fun ShadeApp(state: ShadeState, settings: AppSettings, actions: ShadeActions = S
                 }
             },
         ) { padding ->
-            NavHost(nav, "dashboard", Modifier.fillMaxSize().padding(padding)) {
-                composable("dashboard") { DashboardScreen(state, settings) { open("device") } }
+            NavHost(nav, "dashboard", Modifier.fillMaxSize().padding(padding),
+                enterTransition = { fadeIn(tween(160)) },
+                exitTransition = { fadeOut(tween(110)) },
+                popEnterTransition = { fadeIn(tween(160)) },
+                popExitTransition = { fadeOut(tween(110)) },
+            ) {
+                composable("dashboard") { DashboardScreen(state, settings, { selectTab("device") }) { open("model") } }
+                composable("model") {
+                    ScreenList {
+                        item { ScreenTitle("Shade model", ::back) }
+                        item { ShadeModelView(state, large = true) }
+                    }
+                }
                 composable("controls") {
                     ControlsScreen(state, settings, ::show, actions.onSaveController) { open("advanced") }
                 }
                 composable("advanced") { AdvancedControlsScreen(state, ::show, actions, ::back) }
                 composable("device") { DeviceScreen(state, settings, actions, ::open) }
+                composable("cat_cam") { CatCamScreen(open = route == "cat_cam") }
                 composable("winch") { WinchCalibrationScreen(state, actions, ::show, ::back) }
                 composable("wind") { WindCalibrationScreen(state, actions.onSaveController, ::back) }
                 composable("diagnostics") {

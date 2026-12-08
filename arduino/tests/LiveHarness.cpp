@@ -63,6 +63,14 @@ static void timeTo(uint32_t time) {
   controllerTick(time);
 }
 
+static void heartbeat() {
+  auto request = postBase();
+  request["observedUptimeMs"] = observed;
+  auto reply = exchange("/api/heartbeat", HTTP_POST, request);
+  check(reply["accepted"].as<bool>(), "Current status proof renews the session");
+  observed = reply["state"]["uptimeMs"].as<uint64_t>();
+}
+
 static void fixture(const char* name, const JsonDocument& json) {
   String wire;
   serializeJson(json, wire);
@@ -129,6 +137,7 @@ int main() {
             "Settings read back from NVS");
     } else {
       testUpper = HIGH;
+      testUpperNo = LOW;
       timeTo(710);
       check(command("CAL_BEGIN")["accepted"].as<bool>(), "Start guided calibration");
       check(command("JOG_START", true, "direction", "RETRACT", "purpose", "REHOME")["accepted"].as<bool>(), "Asserted upper enters verification");
@@ -138,12 +147,16 @@ int main() {
       auto start = command("JOG_START", true, "direction", "DEPLOY", "purpose", "CAL_DEPLOY");
       check(start["accepted"].as<bool>() && pinLevels[D6] == HIGH, "Deploy starts on clear lower path");
       const std::string deployId = start["commandId"].as<const char*>();
+      timeTo(750);
       testUpper = LOW;
+      testUpperNo = HIGH;
+      timeTo(900);
       for (uint32_t when : {910u,1110u,1310u,1510u,1710u}) {
         timeTo(when);
         check(command("JOG_KEEPALIVE", true, "jogId", deployId.c_str())["accepted"].as<bool>(), "Current hold renews");
       }
       testLower = HIGH;
+      testLowerNo = LOW;
       timeTo(1910);
       check(pinLevels[D6] == LOW && controller.stage == Stage::VerifyLower, "Lower immediately stops Deploy and stages verification");
       check(command("JOG_STOP", false)["accepted"].as<bool>() && controller.pendingLower, "Release preserves lower step");
@@ -153,11 +166,14 @@ int main() {
       check(start["accepted"].as<bool>() && pinLevels[D5] == HIGH, "Retract starts on clear upper path");
       const std::string retractId = start["commandId"].as<const char*>();
       testLower = LOW;
+      testLowerNo = HIGH;
+      timeTo(2210);
       for (uint32_t when : {2220u,2420u,2620u,2820u,3020u}) {
         timeTo(when);
         check(command("JOG_KEEPALIVE", true, "jogId", retractId.c_str())["accepted"].as<bool>(), "Retract renews");
       }
       testUpper = HIGH;
+      testUpperNo = LOW;
       timeTo(3220);
       check(pinLevels[D5] == LOW && controller.stage == Stage::VerifyReturn, "Upper stops Retract");
       check(command("CONFIRM_ENDPOINT", true, "endpoint", "UPPER")["accepted"].as<bool>(), "Paired calibration ACK after write");
@@ -169,17 +185,77 @@ int main() {
       controller.settings = SavedSettings{};
       loadSettings();
       check(controller.settings.calibrated && controller.settings.revision == revision, "NVS readback retains both durations");
+      check(command("JOG_START", true, "direction", "RETRACT", "purpose", "REHOME")["accepted"].as<bool>(), "Re-home keeps saved timing");
+      check(command("CONFIRM_ENDPOINT", true, "endpoint", "UPPER")["accepted"].as<bool>(), "Reestablish 0 percent after abort");
+      // Position uses the same elapsed time for held jog and a later percentage target.
+      controller.settings.windCalibrated = 1;
+      controller.settings.windZeroMillivolts = 1000;
+      controller.settings.windMphPerMillivolt = 0.04f;
+      controller.settings.highWindMillivolts = 1500;
+      testWindMv = 1200;
+      timeTo(3330);
+      serviceWind(3330);
+      auto jog = command("JOG_START", true, "direction", "DEPLOY", "purpose", "JOG");
+      check(jog["accepted"].as<bool>() && pinLevels[D6] == HIGH, "Calibrated manual jog starts");
       testUpper = LOW;
-      timeTo(3260);
-      timeTo(3310);
+      testUpperNo = HIGH;
+      timeTo(3360);
+      timeTo(3410);
+      timeTo(3606);
+      check(command("JOG_STOP", false)["accepted"].as<bool>() &&
+            fabsf(controller.position - 23) < 0.2f, "Jog stop preserves the estimated 23 percent position");
+      auto target = postBase();
+      target["type"] = "TARGET_POSITION";
+      const std::string targetId = session + ":" + std::to_string(++sequence);
+      target["commandId"] = targetId.c_str();
+      target["observedUptimeMs"] = observed;
+      target["targetPercent"] = 50;
+      const auto targetAck = exchange("/api/command", HTTP_POST, target);
+      observed = targetAck["state"]["uptimeMs"].as<uint64_t>();
+      check(targetAck["accepted"].as<bool>() && pinLevels[D6] == HIGH, "50 percent target starts from the jog estimate");
+      timeTo(3940);
+      check(pinLevels[D6] == LOW && controller.positionKnown && controller.position == 50, "Target stops at 50 percent");
+      testUpper = LOW;
+      timeTo(4070);
+      heartbeat();
       check(command("JOG_START", true, "direction", "RETRACT", "purpose", "REHOME")["accepted"].as<bool>(), "Bounded re-home starts");
-      timeTo(3970);
+      timeTo(4730);
       check(pinLevels[D5] == LOW && controller.motion == Direction::Stopped, "Independent expired jog turns off relay");
       check(!command("JOG_KEEPALIVE", true, "jogId", "stale")["accepted"].as<bool>(), "Stale renewal cannot restart motion");
       testUpper = HIGH;
       testLower = HIGH;
-      timeTo(4020);
+      testUpperNo = LOW;
+      testLowerNo = LOW;
+      timeTo(4780);
       check((currentFaults() & FaultLimits) && pinLevels[D5] == LOW && pinLevels[D6] == LOW, "Conflicting limits inhibit both outputs");
+
+      // Renewed commands cannot overrule a departure limit that stays asserted.
+      controller = Controller{};
+      controller.controlTaskReady = controller.ioReady = true;
+      upperSwitch = LimitInput{};
+      lowerSwitch = LimitInput{};
+      upperNo = NoWitness{};
+      lowerNo = NoWitness{};
+      testUpper = HIGH;
+      testLower = LOW;
+      testUpperNo = LOW;
+      testLowerNo = HIGH;
+      timeTo(5000);
+      timeTo(5050);
+      openSession();
+      check(command("CAL_BEGIN")["accepted"].as<bool>(), "Start another supervised calibration");
+      check(command("JOG_START", true, "direction", "RETRACT", "purpose", "REHOME")["accepted"].as<bool>(), "Verify at asserted upper");
+      check(command("CONFIRM_ENDPOINT", true, "endpoint", "UPPER")["accepted"].as<bool>(), "Confirm departure endpoint");
+      const auto departing = command("JOG_START", true, "direction", "DEPLOY", "purpose", "CAL_DEPLOY");
+      check(departing["accepted"].as<bool>(), "Moving away from an endpoint gets time for it to release");
+      const std::string departingId = departing["commandId"].as<const char*>();
+      for (uint32_t when = 5250; when < 5050 + SHADE_DEPARTURE_RELEASE_TIMEOUT_MS; when += 200) {
+        timeTo(when);
+        check(command("JOG_KEEPALIVE", true, "jogId", departingId.c_str())["accepted"].as<bool>(), "Departure hold renews");
+      }
+      timeTo(5050 + SHADE_DEPARTURE_RELEASE_TIMEOUT_MS);
+      check(pinLevels[D6] == LOW && !controller.positionKnown &&
+            (currentFaults() & FaultUnexpectedLimit), "A limit that never releases stops motion and invalidates position");
     }
     if (SHADE_ENABLE_AUTO) {
       controller = Controller{};
@@ -187,17 +263,22 @@ int main() {
       controller.ioReady = true;
       upperSwitch = LimitInput{};
       lowerSwitch = LimitInput{};
+      upperNo = NoWitness{};
+      lowerNo = NoWitness{};
       testUpper = testLower = LOW;
+      testUpperNo = testLowerNo = HIGH;
       timeTo(5000);
       timeTo(5050);
       controller.positionKnown = true;
       controller.position = 42;
       auto& s = controller.settings;
-      s.calibrated = s.windCalibrated = s.protectivePathsVerified = s.windDisconnectVerified = 1;
+      s.calibrated = s.windCalibrated = 1;
       s.deploySeconds = s.retractSeconds = 20;
       s.windZeroMillivolts = 1000;
       s.windMphPerMillivolt = 0.04f;
       s.highWindMillivolts = 1500;
+      s.windReferenceMillivolts = 1250;
+      s.windCheckMillivolts = 1450;
       publishTemperature(5050, true, 60);
       testWindMv = 1200;
       serviceWind(5050);
@@ -216,9 +297,66 @@ int main() {
       check(!controller.windSampleValid && controller.stopLatched && pinLevels[D5] == LOW,
             "Configured unplugged band invalidates wind and latches Auto off");
       testWindMv = 1200;
-      serviceWind(5280);
-      timeTo(5280);
+      serviceWind(5350);
+      timeTo(5350);
       check(pinLevels[D6] == LOW && controller.stopLatched, "Recovery does not rearm Auto");
+
+      s.highWindMillivolts = SHADE_WIND_OPEN_MIN_MV;
+      check(autoBlockedReason() && !windDisconnectBandIsSeparate(s), "Auto blocks a wind threshold in the disconnect band");
+      s.highWindMillivolts = 1500;
+      check(command("SET_MODE", true, "mode", "AUTO")["accepted"].as<bool>() && pinLevels[D6] == HIGH,
+            "Valid inputs permit rearm after wind recovery");
+      publishTemperature(5350, false, 0);
+      timeTo(5351);
+      check(pinLevels[D6] == LOW && controller.stopLatched, "Invalid temperature stops and latches Auto");
+      publishTemperature(5351, true, 60);
+      timeTo(5352);
+      check(pinLevels[D6] == LOW && controller.stopLatched, "Recovered temperature does not restart Auto");
+      controller.position = 90.2f;
+      check(command("SET_MODE", true, "mode", "AUTO")["accepted"].as<bool>() && pinLevels[D6] == HIGH, "Fresh, valid inputs permit deliberate rearm");
+      testLower = HIGH;
+      timeTo(5360);
+      check(pinLevels[D6] == LOW && !controller.positionKnown, "NC opens near expected arrival and stops without certifying position");
+      if (kLowerNoPin < 0) {
+        check(controller.pendingLower && controller.stopLatched && !controller.autoEndpointPending,
+              "NC-only arrival requires operator verification");
+        check(command("SET_MODE", false, "mode", "MANUAL")["accepted"].as<bool>(), "Paused Auto can switch to Manual");
+        check(command("CONFIRM_ENDPOINT", true, "endpoint", "LOWER")["accepted"].as<bool>() &&
+              controller.positionKnown && controller.position == 100, "Manual physical verification restores endpoint");
+      } else {
+        check(controller.autoEndpointPending, "Configured witness gets a bounded verification window");
+        timeTo(5520);
+        check(!controller.autoEndpointPending && controller.stopLatched && !controller.positionKnown &&
+              (currentFaults() & FaultUnexpectedLimit), "Open NC alone faults while outputs stay off");
+        testLower = LOW;
+        timeTo(5530);
+        timeTo(5570);
+        check(command("ACK_FAULTS", false)["accepted"].as<bool>(), "Recovered contact fault can be acknowledged");
+        controller.positionKnown = true;
+        controller.position = 90.2f;
+        check(command("SET_MODE", true, "mode", "AUTO")["accepted"].as<bool>() && pinLevels[D6] == HIGH, "Auto rearms after a restored reference");
+        testLower = HIGH;
+        testLowerNo = LOW;
+        timeTo(5580);
+        check(pinLevels[D6] == LOW && controller.autoEndpointPending && !controller.positionKnown, "NC stops before corroboration");
+        timeTo(5620);
+        timeTo(5660);
+        check(controller.positionKnown && controller.position == 100 && !controller.stopLatched, "Matching settled contact pair verifies 100 percent");
+        publishTemperature(5660, true, 40);
+        timeTo(5690);
+        check(pinLevels[D5] == HIGH && pinLevels[D6] == LOW, "Cool input starts next Auto stroke after verified arrival");
+        testLower = LOW;
+        testLowerNo = HIGH;
+        timeTo(5700);
+        timeTo(5740);
+        testUpper = HIGH;
+        testUpperNo = LOW;
+        timeTo(5760);
+        timeTo(5800);
+        timeTo(5840);
+        check(pinLevels[D5] == LOW && controller.positionKnown && controller.position == 0 && !controller.stopLatched,
+              "Matching upper contact verifies 0 percent and Auto remains armed");
+      }
     }
     std::cout << "PASS " << checks << " checks\n";
     return 0;

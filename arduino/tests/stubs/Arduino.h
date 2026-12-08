@@ -43,9 +43,16 @@ class String {
 };
 extern uint32_t testMillis;
 constexpr int HIGH=1, LOW=0, INPUT_PULLUP=2, ADC_11db=3;
-constexpr int D3=3, D4=4, D5=5, D6=6, D7=7, A0=17;
+constexpr int D0=0, D1=1, D2=2, D3=3, D4=4, D5=5, D6=6, D7=7, D8=8, D9=9, D10=10, D11=11, D12=12, D13=13, A0=17;
 inline int testUpper=LOW, testLower=LOW, testWindMv=1650;
-inline int digitalRead(int pin) { return pin == D3 ? testUpper : testLower; }
+inline int testUpperNo=HIGH, testLowerNo=HIGH;
+inline int digitalRead(int pin) {
+  if (pin == D3) return testUpper;
+  if (pin == D4) return testLower;
+  if (pin == D8) return testUpperNo;
+  if (pin == D9) return testLowerNo;
+  return HIGH;
+}
 inline int digitalPinToGPIONumber(int pin) { return pin; }
 inline void pinMode(int, int) {}
 inline void analogReadResolution(int) {}
