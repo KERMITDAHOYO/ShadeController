@@ -95,7 +95,7 @@ fun ShadeModelView(state: ShadeState, modifier: Modifier = Modifier, large: Bool
                     stateDescription = position?.let { "${it.display(0)} percent deployed" } ?: "Preview, live position unavailable"
                 }.pointerInput(Unit) {
                     detectTransformGestures { _, pan, scale, _ ->
-                        yaw = (yaw + pan.x * 0.009f) % (2f * PI.toFloat())
+                        yaw = (yaw - pan.x * 0.009f) % (2f * PI.toFloat())
                         pitch = (pitch + pan.y * 0.006f).coerceIn(0.12f, 1.08f)
                         zoom = (zoom * scale).coerceIn(0.72f, 1.7f)
                     }
